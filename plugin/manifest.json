@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "name": "Zotero AI",
+  "version": "1.0.0",
+  "description": "Sélectionnez une zone ou du texte dans un PDF Zotero et interrogez Claude, Antigravity, Codex ou Mistral Strata directement dans le lecteur.",
+  "author": "Arthur",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "applications": {
+    "zotero": {
+      "id": "zotero-ai@arthur.local",
+      "strict_min_version": "7.0",
+      "strict_max_version": "10.*",
+      "update_url": "https://zotero-ai.invalid/updates.json"
+    }
+  }
+}

@@ -1,0 +1,86 @@
+<vbox id="zotero-ai-preferences" onload="ZoteroAIPrefs.init()">
+  <html:div class="zai-prefs-wrap">
+    <html:h2 class="zai-prefs-title">Zotero AI — Configuration</html:h2>
+    <html:p class="zai-prefs-subtitle">
+      Connecte le lecteur PDF de Zotero à Claude, Antigravity, Codex et Mistral Strata (PC Windows via Tailscale).
+    </html:p>
+
+    <html:section class="zai-prefs-card">
+      <html:h3>État des connexions</html:h3>
+      <html:div id="zai-prefs-status-list" class="zai-prefs-status-list">Chargement…</html:div>
+      <html:div class="zai-prefs-row">
+        <html:button id="zai-prefs-test-btn" type="button" class="zai-prefs-btn">Tester les connexions</html:button>
+        <html:span id="zai-prefs-save-msg" class="zai-prefs-msg"></html:span>
+      </html:div>
+    </html:section>
+
+    <html:section class="zai-prefs-card">
+      <html:h3>Démon local et capture PDF</html:h3>
+      <html:label class="zai-prefs-field">
+        <html:span>Port du démon local (127.0.0.1)</html:span>
+        <html:input id="zai-pref-port" type="number" min="1024" max="65535" />
+      </html:label>
+      <html:label class="zai-prefs-check">
+        <html:input id="zai-pref-autostart" type="checkbox" />
+        <html:span>Démarrer automatiquement le démon avec Zotero</html:span>
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>Qualité de capture de zone (facteur DPI : 1.5 à 3.5)</html:span>
+        <html:input id="zai-pref-scale" type="number" step="0.25" min="1" max="4" />
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>Fournisseur par défaut</html:span>
+        <html:select id="zai-pref-default-provider">
+          <html:option value="claude">Claude</html:option>
+          <html:option value="antigravity">Antigravity</html:option>
+          <html:option value="codex">Codex</html:option>
+          <html:option value="strata">Mistral Strata</html:option>
+        </html:select>
+      </html:label>
+    </html:section>
+
+    <html:section class="zai-prefs-card">
+      <html:h3>Mistral Strata (PC Windows / Tailscale ou API OpenAI compatible)</html:h3>
+      <html:label class="zai-prefs-field">
+        <html:span>Mode d'exécution Strata</html:span>
+        <html:select id="zai-pref-strata-mode">
+          <html:option value="http">HTTP direct (rapide, streaming natif)</html:option>
+          <html:option value="codex-cli">Codex Strata CLI (CODEX_HOME=~/.codex-strata)</html:option>
+        </html:select>
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>URL de base Strata (ex. http://desktop-i1498dr.tail47464b.ts.net:1235/v1)</html:span>
+        <html:input id="zai-pref-strata-url" type="text" />
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>Modèle Strata</html:span>
+        <html:input id="zai-pref-strata-model" type="text" />
+      </html:label>
+    </html:section>
+
+    <html:section class="zai-prefs-card">
+      <html:h3>Chemins CLI (optionnel — détection automatique si vide)</html:h3>
+      <html:label class="zai-prefs-field">
+        <html:span>Binaire Claude CLI</html:span>
+        <html:input id="zai-pref-claude-bin" type="text" placeholder="Auto (~/.local/bin/claude)" />
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>Binaire Antigravity CLI (agy)</html:span>
+        <html:input id="zai-pref-agy-bin" type="text" placeholder="Auto (~/.local/bin/agy)" />
+      </html:label>
+      <html:label class="zai-prefs-field">
+        <html:span>Binaire Codex CLI</html:span>
+        <html:input id="zai-pref-codex-bin" type="text" placeholder="Auto (~/.local/bin/codex)" />
+      </html:label>
+    </html:section>
+
+    <html:section class="zai-prefs-card">
+      <html:h3>Prompt système pédagogique</html:h3>
+      <html:textarea id="zai-pref-system-prompt" rows="6" class="zai-prefs-textarea"></html:textarea>
+    </html:section>
+
+    <html:div class="zai-prefs-footer">
+      <html:button id="zai-prefs-save-btn" type="button" class="zai-prefs-btn zai-prefs-btn-primary">Enregistrer</html:button>
+    </html:div>
+  </html:div>
+</vbox>

@@ -1,0 +1,18 @@
+{
+  "name": "zotero-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Intégration IA native dans Zotero 7–10 : capture de zone PDF + questions à Claude, Antigravity, Codex et Mistral Strata.",
+  "scripts": {
+    "daemon": "node daemon/server.mjs",
+    "build": "node scripts/build-xpi.mjs",
+    "install:zotero": "node scripts/install.mjs",
+    "test": "node --test tests/providers.test.mjs tests/markdown.test.mjs",
+    "test:live": "node --test tests/live-smoke.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
