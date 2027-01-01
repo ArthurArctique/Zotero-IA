@@ -119,29 +119,34 @@ fs.mkdirSync(extDir, { recursive: true });
 const xpiTarget = path.join(extDir, `${built.addonId}.xpi`);
 const proxyTarget = path.join(extDir, built.addonId);
 
-function enableProfileSideloading(profileDir) {
-  const prefsPath = path.join(profileDir, "prefs.js");
-  if (!fs.existsSync(prefsPath)) return false;
+function upsertPrefInFile(filePath, prefName, prefValue) {
+  const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  const escaped = prefName.replace(/\./g, "\\.");
+  const prefRe = new RegExp(`user_pref\\("${escaped}",\\s*[^)]+\\);`);
+  const line = `user_pref("${prefName}", ${prefValue});`;
 
-  const content = fs.readFileSync(prefsPath, "utf8");
-  const prefRe = /user_pref\("extensions\.autoDisableScopes",\s*(\d+)\);/;
-  const match = content.match(prefRe);
-
-  let nextContent = content;
-  if (match) {
-    const current = Number(match[1]);
-    if ((current & 1) === 0) return false;
-    const updated = current & ~1;
-    nextContent = content.replace(prefRe, `user_pref("extensions.autoDisableScopes", ${updated});`);
+  let nextContent;
+  if (prefRe.test(content)) {
+    nextContent = content.replace(prefRe, line);
   } else {
-    const sep = content.endsWith("\n") ? "" : "\n";
-    nextContent = `${content}${sep}user_pref("extensions.autoDisableScopes", 14);\n`;
+    const sep = content.length === 0 || content.endsWith("\n") ? "" : "\n";
+    nextContent = `${content}${sep}${line}\n`;
   }
 
-  const tmpPath = `${prefsPath}.${process.pid}.tmp`;
+  if (nextContent === content && fs.existsSync(filePath)) return false;
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmpPath, nextContent, { mode: 0o600 });
-  fs.renameSync(tmpPath, prefsPath);
+  fs.renameSync(tmpPath, filePath);
   return true;
+}
+
+function enableProfileSideloading(profileDir) {
+  // Write to user.js so Zotero never overwrites these settings on quit,
+  // and applies startupScanScopes=1 + autoDisableScopes=14 before XPIProvider scans extensions/.
+  const userJsPath = path.join(profileDir, "user.js");
+  const c1 = upsertPrefInFile(userJsPath, "extensions.startupScanScopes", 1);
+  const c2 = upsertPrefInFile(userJsPath, "extensions.autoDisableScopes", 14);
+  return c1 || c2;
 }
 
 if (devMode) {
@@ -157,7 +162,9 @@ if (devMode) {
 }
 
 if (enableProfileSideloading(targetProfile)) {
-  console.log(`✓ Activation automatique du profil configurée dans ${path.join(targetProfile, "prefs.js")} (extensions.autoDisableScopes = 14)`);
+  console.log(
+    `✓ Scan et activation du profil configurés dans ${path.join(targetProfile, "user.js")} (startupScanScopes=1, autoDisableScopes=14)`
+  );
 }
 
 console.log("\nInstallation prête !");
