@@ -134,6 +134,8 @@ export async function runCodexProcess({
   env,
   prompt,
   attachments,
+  historyImages = [],
+  missingHistory = [],
   documentContext,
   systemPrompt,
   model,
@@ -143,9 +145,14 @@ export async function runCodexProcess({
   onEvent,
   statusLabel = "Exécution de Codex…"
 }) {
-  const imagePaths = (attachments || [])
-    .map((a) => a.filePath)
-    .filter(Boolean);
+  const imagePaths = [];
+  const seenPaths = new Set();
+  for (const att of [...(historyImages || []), ...(attachments || [])]) {
+    if (att?.filePath && !seenPaths.has(att.filePath)) {
+      seenPaths.add(att.filePath);
+      imagePaths.push(att.filePath);
+    }
+  }
 
   const args = ["exec"];
   if (sessionId) {
@@ -171,6 +178,7 @@ export async function runCodexProcess({
     attachments,
     documentContext,
     isFollowUp: Boolean(sessionId),
+    missingHistory,
     includeImageFilePaths: false
   });
 
@@ -344,7 +352,19 @@ export function createCodexProvider({ getConfig, dirs }) {
       };
     },
 
-    async ask({ prompt, attachments, documentContext, systemPrompt, model, effort, sessionId, signal, onEvent }) {
+    async ask({
+      prompt,
+      attachments,
+      historyImages = [],
+      missingHistory = [],
+      documentContext,
+      systemPrompt,
+      model,
+      effort,
+      sessionId,
+      signal,
+      onEvent
+    }) {
       const binary = this.getBinary();
       if (!binary) {
         throw new Error("CLI `codex` introuvable. Vérifie le chemin dans les préférences Zotero AI.");
@@ -360,6 +380,8 @@ export function createCodexProvider({ getConfig, dirs }) {
         env: buildChildEnv(),
         prompt,
         attachments,
+        historyImages,
+        missingHistory,
         documentContext,
         systemPrompt,
         model: selectedModel,

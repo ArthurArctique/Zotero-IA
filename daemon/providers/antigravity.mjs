@@ -219,7 +219,19 @@ export function createAntigravityProvider({ getConfig, dirs }) {
       };
     },
 
-    async ask({ prompt, attachments, documentContext, systemPrompt, model, effort, sessionId, signal, onEvent }) {
+    async ask({
+      prompt,
+      attachments,
+      historyImages = [],
+      missingHistory = [],
+      documentContext,
+      systemPrompt,
+      model,
+      effort,
+      sessionId,
+      signal,
+      onEvent
+    }) {
       const binary = this.getBinary();
       if (!binary) {
         throw new Error("CLI `agy` introuvable. Vérifie le chemin dans les préférences Zotero AI.");
@@ -236,12 +248,15 @@ export function createAntigravityProvider({ getConfig, dirs }) {
         sessionId
       });
 
-      const hasImages = (attachments || []).some((a) => Boolean(a.filePath));
+      const hasImages =
+        (attachments || []).some((a) => Boolean(a.filePath)) ||
+        (historyImages || []).some((a) => Boolean(a.filePath));
       const userBody = buildUserPrompt({
         prompt,
         attachments,
         documentContext,
         isFollowUp: Boolean(sessionId),
+        missingHistory,
         includeImageFilePaths: hasImages
       });
 

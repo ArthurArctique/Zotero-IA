@@ -83,6 +83,33 @@ function writeSse(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+function collectUnseenHistoryImages(missingHistory, store, maxImages = 3) {
+  const collected = [];
+  const seenPaths = new Set();
+
+  // Traverse from newest to oldest so we prioritize the most recent captured zones.
+  for (let i = missingHistory.length - 1; i >= 0 && collected.length < maxImages; i--) {
+    const msg = missingHistory[i];
+    if (!msg || msg.role !== "user" || !Array.isArray(msg.attachments)) continue;
+    for (let j = msg.attachments.length - 1; j >= 0 && collected.length < maxImages; j--) {
+      const att = msg.attachments[j];
+      if (!att?.filePath || seenPaths.has(att.filePath)) continue;
+      const dataUrl = store.loadCaptureDataUrl(att.filePath);
+      if (!dataUrl) continue;
+      const match = dataUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
+      if (!match) continue;
+      seenPaths.add(att.filePath);
+      collected.unshift({
+        ...att,
+        mediaType: match[1],
+        base64: match[2],
+        fromHistory: true
+      });
+    }
+  }
+  return collected;
+}
+
 function summarizeConversationTitle(prompt, attachments, documentContext) {
   const cleanPrompt = String(prompt || "").replace(/\s+/g, " ").trim();
   if (cleanPrompt) {
@@ -298,6 +325,25 @@ export function createBridgeServer({ homeDir = getHomeDir(), port, host = DEFAUL
 
         const historyBeforeTurn = conv.messages.slice();
         const providerSessionId = body.forceNewSession ? null : (conv.providerSessions?.[providerId] || null);
+
+        // Compute which prior messages this provider has NOT yet seen in its native session.
+        // - Switching to a new provider: syncedUpTo = 0 -> receives full prior conversation + recent captured images.
+        // - Switching back to a previously used provider: syncedUpTo = its last synced index -> receives only the intermediate turns.
+        // - Continuing with the same provider: syncedUpTo === historyBeforeTurn.length -> missingHistory = [] (pure native resume).
+        conv.providerSyncIndex = conv.providerSyncIndex || {};
+        let syncedUpTo = 0;
+        if (providerSessionId) {
+          if (typeof conv.providerSyncIndex[providerId] === "number") {
+            syncedUpTo = Math.max(0, Math.min(historyBeforeTurn.length, conv.providerSyncIndex[providerId]));
+          } else {
+            // Backward compatibility for conversations saved before providerSyncIndex existed.
+            const lastAssistant = [...historyBeforeTurn].reverse().find((m) => m.role === "assistant");
+            syncedUpTo = lastAssistant?.provider === providerId ? historyBeforeTurn.length : 0;
+          }
+        }
+        const missingHistory = historyBeforeTurn.slice(syncedUpTo);
+        const historyImages = collectUnseenHistoryImages(missingHistory, store, 3);
+
         const systemPrompt = String(body.systemPrompt || config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
 
         const renderedPromptForHistory = buildUserPrompt({
@@ -340,6 +386,8 @@ export function createBridgeServer({ homeDir = getHomeDir(), port, host = DEFAUL
           const result = await provider.ask({
             prompt: body.prompt || "",
             attachments: savedAttachments,
+            historyImages,
+            missingHistory,
             documentContext: body.documentContext || {},
             systemPrompt,
             model: body.model,
@@ -391,10 +439,12 @@ export function createBridgeServer({ homeDir = getHomeDir(), port, host = DEFAUL
           conv.model = assistantMsg.model;
           conv.effort = body.effort || conv.effort || "";
           conv.providerSessions = conv.providerSessions || {};
+          conv.providerSyncIndex = conv.providerSyncIndex || {};
           if (result.providerSessionId) {
             conv.providerSessions[providerId] = result.providerSessionId;
           }
           conv.messages.push(userMsg, assistantMsg);
+          conv.providerSyncIndex[providerId] = conv.messages.length;
           store.saveConversation(conv);
           store.pruneOldCaptures();
 

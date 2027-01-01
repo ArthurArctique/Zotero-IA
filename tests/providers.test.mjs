@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { parseSimpleTomlKeyValues, readStrataDefaults } from "../daemon/config.mjs";
-import { buildUserPrompt } from "../daemon/prompt.mjs";
+import { buildUserPrompt, formatConversationHistory } from "../daemon/prompt.mjs";
 import { buildAntigravityArgs, parseAgyModelsOutput, parseAntigravityStreamLine } from "../daemon/providers/antigravity.mjs";
 import { parseClaudeStreamLine } from "../daemon/providers/claude.mjs";
 import { parseCodexStreamLine } from "../daemon/providers/codex.mjs";
@@ -279,6 +279,48 @@ test("buildUserPrompt formats document context, zones, and omits redundant metad
   });
   assert.doesNotMatch(turn2, /## Contexte du PDF Zotero/);
   assert.match(turn2, /Et l'axe X \?/);
+
+  // Cross-provider handoff injects unseen turns with provider attribution and image file paths when requested.
+  const handoff = buildUserPrompt({
+    prompt: "Es-tu d'accord avec Claude ?",
+    attachments: [],
+    documentContext: { title: "RNA-seq review", pageNumber: 5 },
+    isFollowUp: false,
+    missingHistory: [
+      {
+        role: "user",
+        pageNumber: 5,
+        prompt: "Explique l'axe Y",
+        attachments: [{ label: "Zone p.5", pageNumber: 5, filePath: "/tmp/z.png", text: "TPM" }]
+      },
+      {
+        role: "assistant",
+        provider: "claude",
+        model: "claude-sonnet",
+        text: "L'axe Y montre les TPM normalisés."
+      }
+    ],
+    includeImageFilePaths: true
+  });
+  assert.match(handoff, /Historique précédent de cette discussion/);
+  assert.match(handoff, /Assistant \(Claude · claude-sonnet\)/);
+  assert.match(handoff, /\/tmp\/z\.png/);
+  assert.match(handoff, /TPM normalisés/);
+
+  // Returning to a resumed provider labels intermediate turns clearly.
+  const resumeHandoff = buildUserPrompt({
+    prompt: "Conclusion ?",
+    attachments: [],
+    documentContext: { pageNumber: 5 },
+    isFollowUp: true,
+    missingHistory: [
+      { role: "user", prompt: "Avis de Codex ?" },
+      { role: "assistant", provider: "codex", model: "gpt-6-luna", text: "Je confirme." }
+    ]
+  });
+  assert.match(resumeHandoff, /Échanges intermédiaires/);
+  assert.match(resumeHandoff, /Assistant \(Codex · gpt-6-luna\)/);
+  assert.ok(formatConversationHistory([]).length === 0);
 });
 
 test("Full HTTP/SSE integration test: bridge server streams multimodal request to mock Strata endpoint", async () => {
@@ -401,6 +443,58 @@ test("Full HTTP/SSE integration test: bridge server streams multimodal request t
     const capResp = await fetch(`${base}/captures/${encodeURIComponent(savedFileName)}`, { headers: authHeaders });
     const capData = await capResp.json();
     assert.equal(capData.dataUrl, TINY_PNG_DATA_URL);
+
+    // 6. Simulate switching providers mid-conversation:
+    // Seed an earlier Claude turn with a captured image, then send a follow-up to Strata on the same conversationId.
+    const convId = convData.conversations[0].id;
+    const savedConv = bridge.store.getConversation("PDFKEY99", convId);
+    savedConv.messages.push(
+      {
+        id: "t2_u",
+        role: "user",
+        prompt: "Question intermédiaire envoyée à Claude",
+        renderedPrompt: "Question intermédiaire envoyée à Claude",
+        pageNumber: 3,
+        attachments: []
+      },
+      {
+        id: "t2_a",
+        role: "assistant",
+        provider: "claude",
+        model: "claude-sonnet",
+        text: "Réponse de Claude sur la courbe bleue."
+      }
+    );
+    bridge.store.saveConversation(savedConv);
+
+    const followUpResp = await fetch(`${base}/ask`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        conversationId: convId,
+        provider: "strata",
+        model: "mistral-5-nano",
+        effort: "medium",
+        prompt: "Et toi Strata, que penses-tu de la réponse de Claude ?",
+        attachments: [],
+        documentContext: { itemKey: "PDFKEY99", title: "Cours GNF", pageNumber: 3 }
+      })
+    });
+    assert.equal(followUpResp.status, 200);
+    await followUpResp.text();
+
+    assert.equal(receivedBodies.length, 2);
+    const secondInput = receivedBodies[1].input;
+    // Strata must receive Turn 1 (with its original input_image!), Turn 2 (Claude's turn), AND Turn 3!
+    assert.equal(secondInput.length, 5);
+    assert.equal(secondInput[0].content[0].type, "input_image");
+    assert.equal(secondInput[0].content[0].image_url, TINY_PNG_DATA_URL);
+    assert.match(secondInput[3].content[0].text, /Réponse de Claude sur la courbe bleue/);
+    assert.match(secondInput[4].content[0].text, /que penses-tu de la réponse de Claude/);
+
+    // Verify providerSyncIndex updated for strata
+    const updatedConv = bridge.store.getConversation("PDFKEY99", convId);
+    assert.equal(updatedConv.providerSyncIndex.strata, 6);
   } finally {
     await bridge.close();
     await new Promise((r) => mockStrata.close(r));

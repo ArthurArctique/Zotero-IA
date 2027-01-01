@@ -1,5 +1,14 @@
 const MAX_PAGE_TEXT_CHARS = 14000;
 const MAX_ZONE_TEXT_CHARS = 8000;
+const MAX_HISTORY_CHARS = 36000;
+const MAX_HISTORY_MESSAGES = 16;
+
+const PROVIDER_DISPLAY = {
+  claude: "Claude",
+  antigravity: "Antigravity",
+  codex: "Codex",
+  strata: "Mistral Strata"
+};
 
 function trimText(value, limit) {
   const s = String(value || "").trim();
@@ -9,14 +18,75 @@ function trimText(value, limit) {
 }
 
 /**
+ * Formats unseen conversation turns (e.g. after switching AI providers mid-thread)
+ * so the newly selected model has full context of previous questions, zones, and answers.
+ */
+export function formatConversationHistory(messages = [], { includeImageFilePaths = false } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) return "";
+
+  const sliced = messages.length > MAX_HISTORY_MESSAGES
+    ? messages.slice(-MAX_HISTORY_MESSAGES)
+    : messages;
+
+  const blocks = [];
+  let totalChars = 0;
+
+  for (const msg of sliced) {
+    if (!msg) continue;
+    const lines = [];
+
+    if (msg.role === "user") {
+      const pageTag = msg.pageNumber ? ` (page ${msg.pageNumber})` : "";
+      lines.push(`**Utilisateur${pageTag} :**`);
+      if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+        msg.attachments.forEach((att, idx) => {
+          const label = att.label || `Zone ${idx + 1}`;
+          const p = att.pageNumber ? ` (page ${att.pageNumber})` : "";
+          if (att.filePath && includeImageFilePaths) {
+            lines.push(`- [${label}${p}] Image capturée : ${att.filePath}`);
+          } else if (att.filePath) {
+            lines.push(`- [${label}${p}] Image capturée jointe`);
+          }
+          const zt = trimText(att.text, 2500);
+          if (zt) {
+            lines.push(`  Extrait texte : """${zt}"""`);
+          }
+        });
+      }
+      if (msg.prompt) {
+        lines.push(String(msg.prompt).trim());
+      }
+    } else if (msg.role === "assistant" && msg.text) {
+      const provName = PROVIDER_DISPLAY[msg.provider] || msg.provider || "IA";
+      const modelSuffix = msg.model ? ` · ${msg.model}` : "";
+      lines.push(`**Assistant (${provName}${modelSuffix}) :**`);
+      lines.push(trimText(msg.text, 8000));
+    }
+
+    const block = lines.join("\n").trim();
+    if (!block) continue;
+    if (totalChars + block.length > MAX_HISTORY_CHARS && blocks.length > 0) {
+      blocks.push("[… échanges plus anciens tronqués pour limiter la taille du contexte]");
+      break;
+    }
+    blocks.push(block);
+    totalChars += block.length;
+  }
+
+  return blocks.join("\n\n");
+}
+
+/**
  * Builds the user turn text that accompanies any attached zone images.
  * Keeps metadata concise and avoids repeating full PDF metadata when resuming a session.
+ * When switching providers mid-conversation, injects unseen prior turns via `missingHistory`.
  */
 export function buildUserPrompt({
   prompt,
   attachments = [],
   documentContext = {},
   isFollowUp = false,
+  missingHistory = [],
   includeImageFilePaths = false
 }) {
   const sections = [];
@@ -39,6 +109,18 @@ export function buildUserPrompt({
     }
   } else if (isFollowUp && documentContext?.pageNumber) {
     sections.push(`[Page courante du PDF : page ${documentContext.pageNumber}]`);
+  }
+
+  if (Array.isArray(missingHistory) && missingHistory.length > 0) {
+    const formattedHistory = formatConversationHistory(missingHistory, { includeImageFilePaths });
+    if (formattedHistory) {
+      const heading = isFollowUp
+        ? "## Échanges intermédiaires de la discussion (réalisés avec un autre modèle)"
+        : "## Historique précédent de cette discussion";
+      sections.push(
+        `${heading}\nPrends en compte ces échanges précédents pour assurer la continuité de la conversation :\n\n${formattedHistory}`
+      );
+    }
   }
 
   if (attachments.length > 0) {

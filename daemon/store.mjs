@@ -73,6 +73,7 @@ export class ConversationStore {
       model: model || "",
       effort: effort || "",
       providerSessions: {},
+      providerSyncIndex: {},
       createdAt: now,
       updatedAt: now,
       documentTitle: documentContext?.title || "",

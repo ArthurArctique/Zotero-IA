@@ -168,19 +168,34 @@ async function consumeSseResponse(response, onBlock) {
   }
 }
 
+function selectRecentHistoryImagePaths(recentHistory, maxImages = 3) {
+  const chosen = new Set();
+  for (let i = recentHistory.length - 1; i >= 0 && chosen.size < maxImages; i--) {
+    const msg = recentHistory[i];
+    if (msg?.role !== "user" || !Array.isArray(msg.attachments)) continue;
+    for (let j = msg.attachments.length - 1; j >= 0 && chosen.size < maxImages; j--) {
+      const fp = msg.attachments[j]?.filePath;
+      if (fp) chosen.add(fp);
+    }
+  }
+  return chosen;
+}
+
 function buildResponsesInput({ historyMessages, currentUserText, attachments, store }) {
   const input = [];
-  const recentHistory = (historyMessages || []).slice(-12);
-  // Re-attach images for at most the last 2 historical user turns to stay lean.
-  const imageCutoffIndex = Math.max(0, recentHistory.length - 4);
+  const recentHistory = (historyMessages || []).slice(-16);
+  const allowedImagePaths = selectRecentHistoryImagePaths(recentHistory, 3);
+  const attachedPaths = new Set();
 
-  recentHistory.forEach((msg, idx) => {
+  recentHistory.forEach((msg) => {
     if (msg.role === "user") {
       const content = [];
-      if (idx >= imageCutoffIndex && Array.isArray(msg.attachments)) {
+      if (Array.isArray(msg.attachments)) {
         for (const att of msg.attachments) {
-          const dataUrl = att.filePath ? store.loadCaptureDataUrl(att.filePath) : null;
+          if (!att?.filePath || !allowedImagePaths.has(att.filePath) || attachedPaths.has(att.filePath)) continue;
+          const dataUrl = store.loadCaptureDataUrl(att.filePath);
           if (dataUrl) {
+            attachedPaths.add(att.filePath);
             content.push({ type: "input_image", image_url: dataUrl });
           }
         }
@@ -215,16 +230,19 @@ function buildChatCompletionsMessages({ systemPrompt, historyMessages, currentUs
   if (systemPrompt) {
     messages.push({ role: "system", content: systemPrompt });
   }
-  const recentHistory = (historyMessages || []).slice(-12);
-  const imageCutoffIndex = Math.max(0, recentHistory.length - 4);
+  const recentHistory = (historyMessages || []).slice(-16);
+  const allowedImagePaths = selectRecentHistoryImagePaths(recentHistory, 3);
+  const attachedPaths = new Set();
 
-  recentHistory.forEach((msg, idx) => {
+  recentHistory.forEach((msg) => {
     if (msg.role === "user") {
       const parts = [];
-      if (idx >= imageCutoffIndex && Array.isArray(msg.attachments)) {
+      if (Array.isArray(msg.attachments)) {
         for (const att of msg.attachments) {
-          const dataUrl = att.filePath ? store.loadCaptureDataUrl(att.filePath) : null;
+          if (!att?.filePath || !allowedImagePaths.has(att.filePath) || attachedPaths.has(att.filePath)) continue;
+          const dataUrl = store.loadCaptureDataUrl(att.filePath);
           if (dataUrl) {
+            attachedPaths.add(att.filePath);
             parts.push({ type: "image_url", image_url: { url: dataUrl } });
           }
         }
@@ -367,6 +385,8 @@ export function createStrataProvider({ getConfig, dirs, store }) {
     async ask({
       prompt,
       attachments,
+      historyImages = [],
+      missingHistory = [],
       documentContext,
       systemPrompt,
       model,
@@ -392,6 +412,8 @@ export function createStrataProvider({ getConfig, dirs, store }) {
           env: buildChildEnv({ CODEX_HOME: sc.codexHome }),
           prompt,
           attachments,
+          historyImages,
+          missingHistory,
           documentContext,
           systemPrompt,
           model: selectedModel,

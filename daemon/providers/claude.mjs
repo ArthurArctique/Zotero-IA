@@ -183,7 +183,19 @@ export function createClaudeProvider({ getConfig, dirs }) {
       };
     },
 
-    async ask({ prompt, attachments, documentContext, systemPrompt, model, effort, sessionId, signal, onEvent }) {
+    async ask({
+      prompt,
+      attachments,
+      historyImages = [],
+      missingHistory = [],
+      documentContext,
+      systemPrompt,
+      model,
+      effort,
+      sessionId,
+      signal,
+      onEvent
+    }) {
       const binary = this.getBinary();
       if (!binary) {
         throw new Error("CLI `claude` introuvable. Vérifie le chemin dans les préférences Zotero AI.");
@@ -221,11 +233,15 @@ export function createClaudeProvider({ getConfig, dirs }) {
         attachments,
         documentContext,
         isFollowUp: Boolean(sessionId),
+        missingHistory,
         includeImageFilePaths: false
       });
 
       const contentBlocks = [];
-      for (const att of attachments || []) {
+      const seenPaths = new Set();
+      for (const att of [...(historyImages || []), ...(attachments || [])]) {
+        if (att.filePath && seenPaths.has(att.filePath)) continue;
+        if (att.filePath) seenPaths.add(att.filePath);
         if (att.base64 && att.mediaType) {
           contentBlocks.push({
             type: "image",
