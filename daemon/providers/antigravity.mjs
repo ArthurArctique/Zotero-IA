@@ -6,12 +6,42 @@ export const ANTIGRAVITY_FALLBACK_MODELS = [
   { id: "", label: "Par défaut (Antigravity)" },
   { id: "gemini-4-neon-xhigh", label: "Gemini Neon (XHigh)" },
   { id: "gemini-4-neon-high", label: "Gemini Neon (High)" },
+  { id: "gemini-4-neon-medium", label: "Gemini Neon (Medium)" },
   { id: "gemini-4-carbon-high", label: "Gemini Carbon (High)" },
+  { id: "gemini-4-carbon-medium", label: "Gemini Carbon (Medium)" },
   { id: "gemini-helium-high", label: "Gemini Helium (High)" },
+  { id: "gemini-helium-medium", label: "Gemini Helium (Medium)" },
   { id: "gemini-4-hydrogen-high", label: "Gemini Hydrogen (High)" }
 ];
 
 export const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+const MODEL_EFFORT_SUFFIX_RE = /-(?:none|low|medium|high|xhigh|max)$/i;
+
+export function buildAntigravityArgs({ capturesDir, model = "", effort = "", sessionId = null }) {
+  const args = [
+    "--input-format", "stream-json",
+    "--output-format", "stream-json",
+    "--mode", "auto",
+    "--disable-slash-commands",
+    "--add-dir", capturesDir
+  ];
+
+  const cleanModel = String(model || "").trim();
+  const cleanEffort = String(effort || "").trim();
+
+  if (cleanModel) {
+    args.push("--model", cleanModel);
+  }
+  // Antigravity rejects `--effort` when `--model` already encodes a reasoning tier suffix (e.g. `-xhigh`).
+  if (cleanEffort && !MODEL_EFFORT_SUFFIX_RE.test(cleanModel)) {
+    args.push("--effort", cleanEffort);
+  }
+  if (sessionId) {
+    args.push("--conversation", sessionId);
+  }
+  return args;
+}
 
 function runShortCommand(binary, args, env, timeoutMs = 5000) {
   return new Promise((resolve) => {
@@ -199,23 +229,12 @@ export function createAntigravityProvider({ getConfig, dirs }) {
       const selectedModel = model !== undefined ? model : cfg.defaultModel;
       const selectedEffort = effort !== undefined ? effort : cfg.defaultEffort;
 
-      const args = [
-        "--input-format", "stream-json",
-        "--output-format", "stream-json",
-        "--mode", "auto",
-        "--disable-slash-commands",
-        "--add-dir", dirs.capturesDir
-      ];
-
-      if (selectedModel) {
-        args.push("--model", selectedModel);
-      }
-      if (selectedEffort) {
-        args.push("--effort", selectedEffort);
-      }
-      if (sessionId) {
-        args.push("--conversation", sessionId);
-      }
+      const args = buildAntigravityArgs({
+        capturesDir: dirs.capturesDir,
+        model: selectedModel,
+        effort: selectedEffort,
+        sessionId
+      });
 
       const hasImages = (attachments || []).some((a) => Boolean(a.filePath));
       const userBody = buildUserPrompt({

@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { parseSimpleTomlKeyValues, readStrataDefaults } from "../daemon/config.mjs";
 import { buildUserPrompt } from "../daemon/prompt.mjs";
-import { parseAgyModelsOutput, parseAntigravityStreamLine } from "../daemon/providers/antigravity.mjs";
+import { buildAntigravityArgs, parseAgyModelsOutput, parseAntigravityStreamLine } from "../daemon/providers/antigravity.mjs";
 import { parseClaudeStreamLine } from "../daemon/providers/claude.mjs";
 import { parseCodexStreamLine } from "../daemon/providers/codex.mjs";
 import { parseChatCompletionsSseEvent, parseResponsesApiSseEvent } from "../daemon/providers/strata.mjs";
@@ -136,6 +136,24 @@ test("parseAntigravityStreamLine & parseAgyModelsOutput handle NDJSON stream and
   const models = parseAgyModelsOutput("gemini-4-neon-high   Gemini Neon (High)\ngemini-helium-high   Gemini Helium (High)\n");
   assert.equal(models.length, 3);
   assert.equal(models[1].id, "gemini-4-neon-high");
+
+  // Do not pass --effort when --model already encodes a reasoning tier suffix.
+  const argsWithSuffix = buildAntigravityArgs({
+    capturesDir: "/tmp/cap",
+    model: "gemini-4-neon-xhigh",
+    effort: "high"
+  });
+  assert.ok(argsWithSuffix.includes("--model"));
+  assert.ok(!argsWithSuffix.includes("--effort"));
+
+  // Pass --effort when using default model (no suffix).
+  const argsDefault = buildAntigravityArgs({
+    capturesDir: "/tmp/cap",
+    model: "",
+    effort: "high"
+  });
+  assert.ok(!argsDefault.includes("--model"));
+  assert.ok(argsDefault.includes("--effort"));
 });
 
 test("Strata Responses API and Chat Completions SSE parsers stream text and thinking", () => {

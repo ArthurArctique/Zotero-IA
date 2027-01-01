@@ -214,6 +214,7 @@ var ZoteroAIPanel = (function () {
       this._modelSelect.title = "Modèle";
       this._modelSelect.addEventListener("change", () => {
         this.selectedModel = this._modelSelect.value;
+        this._syncEffortControlState();
       });
 
       this._effortSelect = h(doc, "select", "zai-select zai-select-effort");
@@ -515,6 +516,18 @@ var ZoteroAIPanel = (function () {
         this.selectedEffort = current?.defaultEffort || efforts[0] || "";
         this._effortSelect.value = this.selectedEffort;
       }
+      this._syncEffortControlState();
+    }
+
+    _syncEffortControlState() {
+      if (!this._effortSelect) return;
+      const modelEncodesEffort =
+        this.selectedProvider === "antigravity" &&
+        /-(?:none|low|medium|high|xhigh|max)$/i.test(String(this.selectedModel || ""));
+      this._effortSelect.disabled = modelEncodesEffort;
+      this._effortSelect.title = modelEncodesEffort
+        ? "Le niveau de réflexion est déjà inclus dans le modèle Antigravity choisi"
+        : "Niveau de réflexion";
     }
 
     async loadConversationsForCurrentItem() {
