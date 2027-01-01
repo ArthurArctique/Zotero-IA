@@ -119,6 +119,31 @@ fs.mkdirSync(extDir, { recursive: true });
 const xpiTarget = path.join(extDir, `${built.addonId}.xpi`);
 const proxyTarget = path.join(extDir, built.addonId);
 
+function enableProfileSideloading(profileDir) {
+  const prefsPath = path.join(profileDir, "prefs.js");
+  if (!fs.existsSync(prefsPath)) return false;
+
+  const content = fs.readFileSync(prefsPath, "utf8");
+  const prefRe = /user_pref\("extensions\.autoDisableScopes",\s*(\d+)\);/;
+  const match = content.match(prefRe);
+
+  let nextContent = content;
+  if (match) {
+    const current = Number(match[1]);
+    if ((current & 1) === 0) return false;
+    const updated = current & ~1;
+    nextContent = content.replace(prefRe, `user_pref("extensions.autoDisableScopes", ${updated});`);
+  } else {
+    const sep = content.endsWith("\n") ? "" : "\n";
+    nextContent = `${content}${sep}user_pref("extensions.autoDisableScopes", 14);\n`;
+  }
+
+  const tmpPath = `${prefsPath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, nextContent, { mode: 0o600 });
+  fs.renameSync(tmpPath, prefsPath);
+  return true;
+}
+
 if (devMode) {
   if (fs.existsSync(xpiTarget)) fs.unlinkSync(xpiTarget);
   fs.writeFileSync(proxyTarget, `${path.join(repoRoot, "plugin")}\n`, "utf8");
@@ -129,6 +154,10 @@ if (devMode) {
   }
   fs.copyFileSync(built.outXpiPath, xpiTarget);
   console.log(`✓ Extension copiée dans le profil Zotero : ${xpiTarget}`);
+}
+
+if (enableProfileSideloading(targetProfile)) {
+  console.log(`✓ Activation automatique du profil configurée dans ${path.join(targetProfile, "prefs.js")} (extensions.autoDisableScopes = 14)`);
 }
 
 console.log("\nInstallation prête !");
